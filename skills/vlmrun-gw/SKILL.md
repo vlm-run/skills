@@ -131,10 +131,10 @@ Access: public unless marked `(key)` or `(paid)`.
 | Chat VLM, public | `qwen/qwen3.5-0.8b`, `google/diffusiongemma-26b-a4b-it` | Free text. Text, images, PDF; video on qwen only. |
 | Chat VLM, larger | `qwen/qwen3.8-27b` (key) | Reasoning, tools, 168k context, up to 64 images or 1 video |
 | | `google/gemma4-26b-a4b-it` (paid) | Tools, up to 64 images or 1 video |
-| | `thinkingmachines/inkling-2-mini` (paid) | Reasoning (`reasoning_effort` `none` to `xhigh`), tools, 81,920 context, up to 64 images, PDF on `chat`. No video. |
+| | `thinkingmachines/inkling-2-mini` (paid) | Reasoning (`reasoning_effort` `none` to `xhigh`; `none` shortens the thought but does not always remove it), tools, 81,920 context, up to 64 images, PDF on `chat`. No video. |
 | Provider chat models (paid) | `google/gemini-3.5-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-robotics-er-2-preview`, `moonshotai/kimi-k3`, `minimax/minimax-m3`, `meta/muse-spark-1.2`, `meta/muse-glimmer-30b` | Text, images, video, whole PDF. `muse-glimmer-30b` has no `json_schema`. |
 | Embeddings | `qwen/qwen3-vl-embedding-2b` | 2048 dims; text, image, video |
-| | `google/embeddinggemma-2` | 768 dims (truncate to 512, 256, 128); text, image, video, PDF |
+| | `google/embeddinggemma-2` | 768 dims (truncate to 512, 256, 128); text, image, video, PDF, audio (about 30 s per clip) |
 | Transcription | `nvidia/parakeet-tdt-0.6b-v3` | Transcript, segments, subtitles |
 | Typed decisions | System One: `google/diffusiongemma-26b-a4b-it` (default) | See [System One](#system-one-typed-decisions) |
 | | Decisions: `google/gemini-decision-1` (paid) | See [Decisions](#decisions) |
@@ -159,10 +159,9 @@ Rules of thumb:
 - OCR, detection, segmentation and pose models take one image (or one PDF) per request. A second
   `image_url` is a `400`. Send several images to a chat VLM, or loop.
 - `qwen/qwen3.8-27b` reasons by default, which spends completion tokens. Turn it off with
-  `-e chat_template_kwargs='{"enable_thinking": false}'`. Page methods (`markdown`, `parse`, `layout`)
-  run with thinking off unless the request sets it.
-- `zai-org/glm-ocr`, `qwen/qwen3.5-0.8b`, `microsoft/florence-2-base-ft` and `nvidia/parakeet-tdt-0.6b-v3`
-  scale to zero when idle. The first call waits for a replica (about 80 s on `qwen/qwen3.5-0.8b`), or
+  `-e chat_template_kwargs='{"enable_thinking": false}'`. Its page methods (`markdown`, `parse`) run
+  with thinking off unless the request sets it.
+- `zai-org/glm-ocr`, `qwen/qwen3.5-0.8b` and `microsoft/florence-2-base-ft` scale to zero when idle. The first call waits for a replica (about 80 s on `qwen/qwen3.5-0.8b`), or
   returns `503` with `Retry-After`. Set `--timeout 200` on that first call.
 
 ## Documents
@@ -225,7 +224,7 @@ vlmrun gw chat scan.pdf -m vlm-run/ocr:auto -M redact --method-params '{"preset"
 
 - Reply on an image: `{"object": "img.redact.spans", "text", "items": [{"offset", "length", "entity", "score", "bbox_xywh"}], "entities"}`.
   `offset` and `length` point at the placeholder in `text`.
-- On a PDF, one page per call; placeholder numbers restart per page. Each page is `doc.page.blocks`:
+- On a PDF, the Gateway reads each page on its own (all pages in one request); placeholder numbers restart per page. Each page is `doc.page.blocks`:
   block 0 is the redacted text, then one block per span with the entity as `label`.
   `document_mode: document` is a `400` (`param: document_mode`).
 - Text mode returns the same payload as a JSON string.
@@ -599,8 +598,8 @@ claude mcp add --transport http vlmrun https://gateway.vlm.run/mcp --header "Aut
   `/mcp` (unlike REST). OAuth is available where the deployment enables it.
 - **`url`:** `http(s)`, `data:` URI or base64, never a local path. Upload local files first.
 - **Model menus:** `read_document` has the OCR models plus the chat VLMs with a `markdown` method.
-  `read_image` has the chat VLMs (Inkling included) and the region models. No provider models, no
-  embeddings, no System One.
+  `read_image` has the chat VLMs (Inkling included), `florence-2-base-ft`, `sam3.1`, `hamer` and
+  `vitpose-plus-large` (not the `rfdetr` models). No provider models, no embeddings, no System One.
 - **Region records:** set `json_mode: true`.
 
 Use MCP when the agent has no shell or already has the tools. Use the CLI for local files, loops,
