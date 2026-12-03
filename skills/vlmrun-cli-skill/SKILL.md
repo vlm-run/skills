@@ -14,6 +14,7 @@ Orion plans, calls tools, and returns text, JSON and generated files (artifacts)
 | --- | --- |
 | Many steps, tool use, generated or edited images and video, a session you continue | `vlmrun chat` (this skill) |
 | One model, one call: document to markdown, OCR with boxes, layout | `vlmrun gw chat` |
+| Personal data (PII, PHI) in a scan's text, replaced with placeholders, with a box per span | `vlmrun gw chat -M redact -m paddleocr/pp-ocrv6` |
 | A question about an image, PDF or video with a named VLM | `vlmrun gw chat -p` |
 | Embeddings | `vlmrun gw embed` |
 | Speech to text | `vlmrun gw transcribe` |
