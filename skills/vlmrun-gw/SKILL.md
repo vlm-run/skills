@@ -8,7 +8,7 @@ license: Apache-2.0
 
 The Gateway serves OCR, document, vision, chat, embedding and transcription models behind one
 OpenAI-compatible API, plus typed decisions (System One, Decisions). One model, one call, one
-response, with the cost in `usage.cost`. Facts here were checked against Gateway 0.70.0 and
+response, with the cost in `usage.cost`. Facts here were checked against Gateway 0.78.0 and
 `vlmrun` 0.9.3. The live catalog wins over this file.
 
 ## Pick a surface
@@ -48,13 +48,14 @@ uvx --from "vlmrun[typesafe]" vlmrun gw models   # no install
 | Caller | Header | Rate limit |
 | --- | --- | --- |
 | Anonymous | `Authorization: Bearer vlmrun`, or no header on REST | 10/min, 30/hr, 100/day per client IP; $2.00 spend per IP per day |
-| API key | `Authorization: Bearer $VLMRUN_API_KEY` | 240/min, 10,000/hr per user |
+| API key, Free plan | `Authorization: Bearer $VLMRUN_API_KEY` | 60/min, 1,000/hr per user; 10,000 requests in total |
+| API key, pay-as-you-go or Starter plan | same | 240/min, 10,000/hr per user |
 | API key, Pro or Enterprise plan | same | 240/min, no hourly window |
 
 - **CLI anonymous:** set `VLMRUN_API_KEY=vlmrun`. With the variable unset, `vlmrun gw chat` fails with
   `Missing credentials`.
-- **Model access:** most models are public. Some need an API key `(key)`, or an organization with a
-  card on file `(paid)`. See [Models](#models). Refusals are `401`/`403` `model_not_entitled`, not billed.
+- **Model access:** most models are public. Some need an API key `(key)`, or an organization on a paid
+  plan with a card on file `(paid)`. See [Models](#models). Refusals are `401`/`403` `model_not_entitled`, not billed.
 - **Key only:** `POST /openai/files`, `POST /v1/ws/client_secrets`, `/v1/ws/systemone`, and `/decisions` (paid).
 - **Anonymous rules:** a request with no `User-Agent`, or a placeholder such as `none`, gets `429`. Replies carry `X-RateLimit-Limit`
   and `X-RateLimit-Remaining`.
@@ -96,7 +97,7 @@ that off) and prints model, tokens, pages and `usage.cost` in a footer.
 
 ## Models
 
-Read the catalog before you pick. It has 31 models at 0.70.0.
+Read the catalog before you pick. It has 34 models at 0.78.0.
 
 ```bash
 vlmrun gw models                         # id, task, inputs, methods (default marked *)
@@ -104,8 +105,8 @@ vlmrun gw models paddleocr/pp-ocrv6      # methods, method_params examples, real
 curl -sS https://gateway.vlm.run/openai/models -H "Authorization: Bearer vlmrun"   # raw: pricing, capabilities, supported_parameters, realtime
 ```
 
-Address a model by its full id (`zai-org/glm-ocr`), its short form (`glm-ocr`) or its Hugging Face id
-(`zai-org/GLM-OCR`). The reply's `model` is the canonical id. Per-model prices, inputs and
+Address a model by its full id (`lightonai/lightonocr-3-4b`), its short form (`lightonocr-3-4b`) or its
+Hugging Face id (`lightonai/LightOnOCR-3-4B`). The reply's `model` is the canonical id. Per-model prices, inputs and
 `method_params` are on the [catalog](https://vlm.run/gateway/models) and in `pricing` on `GET /openai/models`.
 
 ### By task
@@ -114,24 +115,25 @@ Access: public unless marked `(key)` or `(paid)`.
 
 | Task | Model, method | What you get |
 | --- | --- | --- |
-| PDF or scan to markdown | `zai-org/glm-ocr` `markdown` | Markdown per page |
+| PDF or scan to markdown | `lightonai/lightonocr-3-4b` `markdown` | Markdown per page |
 | | `vlm-run/ocr:auto` `markdown` | Markdown from a CPU parser on a PDF, $0.001 per call at any page count. An image, or a parser error, runs `nvidia/nemotron-3.5-parse` at its rates. |
-| | `rednote-hilab/dots.mocr`, `paddlepaddle/paddleocr-vl-1.6`, `lightonai/lightonocr-3-4b`, `nvidia/nemotron-3.5-parse` `markdown` | Markdown per page. `dots.mocr` is the MCP `read_document` default. |
+| | `rednote-hilab/dots.mocr`, `paddlepaddle/paddleocr-vl-1.8`, `nvidia/nemotron-3.5-parse`, `ibm-granite/granite-docling-v2-2b`, `ibm-granite/granite-docling-v2-500m` `markdown` | Markdown per page. `dots.mocr` is the MCP `read_document` default. |
 | Text lines with boxes and scores | `paddleocr/pp-ocrv6` `ocr` (default) | `img.ocr.lines`. `method_params`: `score_threshold`, `word_boxes`. `text` returns plain text, `detect` boxes only (`img.ocr.bboxes`). |
 | Redact personal data (PII, PHI) | `paddleocr/pp-ocrv6` `redact`, `vlm-run/ocr:auto` `redact` | `img.redact.spans`: the text with placeholders (`[PERSON_1]`) and one box per span. See [Redact](#redact). |
-| Layout blocks with text | `parse` on `rednote-hilab/dots.mocr`, `nvidia/nemotron-3.5-parse`, `google/gemma4-26b-a4b-it` (paid), `qwen/qwen3.8-27b` (key); `lightonai/lightonocr-3-4b` `grounding` | `doc.page.blocks` (box, label, text) |
-| Layout boxes, no text | `layout` on `rednote-hilab/dots.mocr`, `nvidia/nemotron-3.5-parse`, `lightonai/lightonocr-3-4b`, `google/gemma4-26b-a4b-it` (paid), `vlm-run/ocr:auto` | `img.layout.bboxes` on an image, `doc.page.blocks` on a PDF page |
-| Tables, formulas, charts | `paddlepaddle/paddleocr-vl-1.6` `table`, `formula`, `chart` | `table` returns OTSL cell tokens (`<fcel>`, `<nl>`) |
+| Layout blocks with text | `parse` on `rednote-hilab/dots.mocr`, `nvidia/nemotron-3.5-parse`, `paddlepaddle/paddleocr-vl-1.8`, `ibm-granite/granite-docling-v2-2b`, `ibm-granite/granite-docling-v2-500m`, `google/gemma4-26b-a4b-it` (paid), `qwen/qwen3.8-27b` (paid), `qwen/qwen4-35b-a3b` (paid); `lightonai/lightonocr-3-4b` `grounding` | `doc.page.blocks` (box, label, text) |
+| Layout boxes, no text | `layout` on `rednote-hilab/dots.mocr`, `nvidia/nemotron-3.5-parse`, `lightonai/lightonocr-3-4b`, `paddlepaddle/paddleocr-vl-1.8`, `ibm-granite/granite-docling-v2-2b`, `ibm-granite/granite-docling-v2-500m`, `google/gemma4-26b-a4b-it` (paid), `vlm-run/ocr:auto` | `img.layout.bboxes` on an image, `doc.page.blocks` on a PDF page |
+| Tables, formulas, charts | `paddlepaddle/paddleocr-vl-1.8` `table`, `formula`, `chart`; `ibm-granite/granite-docling-v2-2b`, `ibm-granite/granite-docling-v2-500m` `table`, `formula` | `table` on PaddleOCR-VL returns OTSL cell tokens (`<fcel>`, `<nl>`) |
 | Captions, open-vocabulary boxes | `microsoft/florence-2-base-ft` `caption` (default), `detailed_caption`, `more_detailed_caption`, `od`, `dense_region_caption`, `region_proposal`, `ocr`, `ocr_with_region` | Text, or `img.detect.bboxes` |
 | COCO object detection | `roboflow/rfdetr-large` `detect` | `img.detect.bboxes` |
 | Segmentation | `facebook/sam3.1` `segment` (text prompt), `segment_box`, `segment_point`, `track` (video) | `img.segment.masks`, `vid.segment.masks` |
 | | `roboflow/rfdetr-seg-large` `segment` (COCO classes), `detect` | `img.segment.masks` |
 | Body pose (image or video) | `usyd-community/vitpose-plus-large` `pose` | `img.pose.kpts` (COCO 17 keypoints), `vid.pose.kpts` |
 | Hand pose, 3D | `geopavlakos/hamer` `pose` | `img.pose.hands3d` |
-| Chat VLM, public | `qwen/qwen3.5-0.8b`, `google/diffusiongemma-26b-a4b-it` | Free text. Text, images, PDF; video on qwen only. |
-| Chat VLM, larger | `qwen/qwen3.8-27b` (key) | Reasoning, tools, 168k context, up to 64 images or 1 video |
-| | `google/gemma4-26b-a4b-it` (paid) | Tools, up to 64 images or 1 video |
-| | `thinkingmachines/inkling-2-mini` (paid) | Reasoning (`reasoning_effort` `none` to `xhigh`; `none` shortens the thought but does not always remove it), tools, 81,920 context, up to 64 images, PDF on `chat`. No video. |
+| Chat VLM, public | `qwen/qwen3.5-0.8b` | Free text. Text, images, PDF, video. |
+| Chat VLM, larger (paid) | `qwen/qwen3.8-27b`, `qwen/qwen4-35b-a3b` | Reasoning, tools, 262,144 context, up to 64 images or 1 video |
+| | `google/gemma4-26b-a4b-it` | Tools, 81,920 context, up to 64 images or 1 video |
+| | `google/diffusiongemma-26b-a4b-it` | Free text, 81,920 context, up to 64 images, PDF. No video, no `json_schema`. |
+| | `thinkingmachines/inkling-2-mini` | Reasoning (`reasoning_effort` `none` to `xhigh`; `none` shortens the thought but does not always remove it), tools, 262,144 context, up to 64 images, PDF on `chat`. No video. |
 | Provider chat models (paid) | `google/gemini-3.5-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-robotics-er-2-preview`, `moonshotai/kimi-k3`, `minimax/minimax-m3`, `meta/muse-spark-1.2`, `meta/muse-glimmer-30b` | Text, images, video, whole PDF. `muse-glimmer-30b` has no `json_schema`. |
 | Embeddings | `qwen/qwen3-vl-embedding-2b` | 2048 dims; text, image, video |
 | | `google/embeddinggemma-2` | 768 dims (truncate to 512, 256, 128); text, image, video, PDF, audio (about 30 s per clip) |
@@ -150,7 +152,7 @@ Rules of thumb:
 | Chat VLM | Methods |
 | --- | --- |
 | `google/gemma4-26b-a4b-it` | `chat`, `markdown`, `parse`, `layout` |
-| `qwen/qwen3.8-27b` | `chat`, `markdown`, `parse` |
+| `qwen/qwen3.8-27b`, `qwen/qwen4-35b-a3b` | `chat`, `markdown`, `parse` |
 | `google/diffusiongemma-26b-a4b-it` | `chat`, `markdown` |
 | `qwen/qwen3.5-0.8b`, `thinkingmachines/inkling-2-mini` | `chat` only |
 
@@ -161,7 +163,7 @@ Rules of thumb:
 - `qwen/qwen3.8-27b` reasons by default, which spends completion tokens. Turn it off with
   `-e chat_template_kwargs='{"enable_thinking": false}'`. Its page methods (`markdown`, `parse`) run
   with thinking off unless the request sets it.
-- `zai-org/glm-ocr`, `qwen/qwen3.5-0.8b` and `microsoft/florence-2-base-ft` scale to zero when idle. The first call waits for a replica (about 80 s on `qwen/qwen3.5-0.8b`), or
+- `qwen/qwen3.5-0.8b` and `microsoft/florence-2-base-ft` scale to zero when idle. The first call waits for a replica (about 80 s on `qwen/qwen3.5-0.8b`), or
   returns `503` with `Retry-After`. Set `--timeout 200` on that first call.
 
 ## Documents
@@ -170,13 +172,13 @@ The Gateway rasterises a PDF server-side and runs the model per page (chat VLMs 
 whole PDF in one call). Do not split pages yourself.
 
 ```bash
-vlmrun gw chat report.pdf -m zai-org/glm-ocr                                   # markdown per page
+vlmrun gw chat report.pdf -m lightonai/lightonocr-3-4b                         # markdown per page
 vlmrun gw chat report.pdf -m vlm-run/ocr:auto                                  # markdown, $0.001 per call
 vlmrun gw chat scan.png -m paddleocr/pp-ocrv6 --method ocr                     # lines with boxes and scores
 vlmrun gw chat sheet.pdf -m rednote-hilab/dots.mocr --method parse             # layout blocks with text
 vlmrun gw chat sheet.pdf -m rednote-hilab/dots.mocr --method layout            # layout boxes, no text
-vlmrun gw chat statement.pdf -m paddlepaddle/paddleocr-vl-1.6 --method table
-vlmrun gw chat book.pdf -m zai-org/glm-ocr -e document_pages='[[10,20]]' -e document_dpi=150
+vlmrun gw chat statement.pdf -m paddlepaddle/paddleocr-vl-1.8 --method table
+vlmrun gw chat book.pdf -m lightonai/lightonocr-3-4b -e document_pages='[[10,20]]' -e document_dpi=150
 ```
 
 Text-mode envelope, one `<document>` per PDF, one `<page>` per page:
@@ -234,7 +236,7 @@ vlmrun gw chat scan.pdf -m vlm-run/ocr:auto -M redact --method-params '{"preset"
 ```bash
 vlmrun gw chat -m qwen/qwen3.5-0.8b -p "In one sentence: what is OCR?"                     # text only
 vlmrun gw chat receipt.jpg -m qwen/qwen3.5-0.8b -p "What store is this from?"
-vlmrun gw chat a.jpg b.jpg -m qwen/qwen3.8-27b -p "What changed between these?"           # multi-image (key)
+vlmrun gw chat a.jpg b.jpg -m qwen/qwen3.8-27b -p "What changed between these?"           # multi-image (paid)
 vlmrun gw chat clip.mp4 -m qwen/qwen3.5-0.8b -p "Describe what happens" -e video_fps=1 -e video_max_frames=8
 vlmrun gw chat photo.jpg -m google/gemini-3.5-flash-lite -p "Describe it"                 # paid
 vlmrun gw chat invoice.pdf -m thinkingmachines/inkling-2-mini -p "What is the total?" -e reasoning_effort=none   # paid
@@ -338,8 +340,8 @@ Parse by `content.object`:
 | `img.pose.hands3d` | `hamer`: `kpts_xy`, `kpts_xyz`, `pos_xyz`, `side` |
 
 Coordinates are normalised 0 to 1 (`bbox_xywh` is `[x, y, w, h]`). Multiply by the image width and
-height for pixels. `precision` (1 to 8, default 4) sets the decimals. Responses also carry
-`served_model_id`, `backend` and `provider`, and an `x-request-id` header. Full types:
+height for pixels. `precision` (1 to 8, default 4) sets the decimals. Every response carries an
+`x-request-id` header. Full types:
 [Response Types](https://docs.vlm.run/gateway/response-types).
 
 ## Request knobs
@@ -385,7 +387,7 @@ from openai import OpenAI
 client = OpenAI(base_url="https://gateway.vlm.run/openai", api_key=os.environ["VLMRUN_API_KEY"], timeout=700)
 pdf = base64.b64encode(pathlib.Path("report.pdf").read_bytes()).decode()
 r = client.chat.completions.create(
-    model="zai-org/glm-ocr",
+    model="lightonai/lightonocr-3-4b",
     messages=[{"role": "user", "content": [
         {"type": "document_url", "document_url": {"url": f"data:application/pdf;base64,{pdf}"}},
     ]}],
@@ -412,7 +414,7 @@ default timeout from 120 s to 600 s.
 from vlmrun.client import VLMRun
 
 gw = VLMRun().gateway        # VLMRun() needs a key; VLMRUN_API_KEY=vlmrun works for anonymous use
-gw.completions.create(model="glm-ocr", messages=[...], extra_body={...})   # gw.async_completions for asyncio
+gw.completions.create(model="lightonocr-3-4b", messages=[...], extra_body={...})   # gw.async_completions for asyncio
 gw.embeddings.create(model="qwen/qwen3-vl-embedding-2b", input=["text"])
 gw.transcriptions.create(model="nvidia/parakeet-tdt-0.6b-v3", file=open("clip.mp3", "rb"))
 gw.models()                  # list of OpenAI Model objects
@@ -429,13 +431,13 @@ PDF) and returns calibrated probabilities. Nothing is generated and parsed, so a
 off-schema. Use it when the answer is a label or a probability. Use `chat` for free text.
 
 `POST https://gateway.vlm.run/typesafe/v1/systemone` is wire-compatible with TypeSafe's Jev API. Same
-bearer as the rest of the Gateway; anonymous `vlmrun` works on the public engines.
+bearer as the rest of the Gateway; anonymous `vlmrun` works on the public engine (`qwen/qwen3.5-0.8b`).
 
 | Engine (`GET /typesafe/v1/models`) | Read | Access | Note |
 | --- | --- | --- | --- |
-| `google/diffusiongemma-26b-a4b-it` | diffusion | public | CLI default. Docs: prefer it when you threshold on probabilities. |
+| `google/diffusiongemma-26b-a4b-it` | diffusion | paid | CLI default. Docs: prefer it when you threshold on probabilities. Anonymous: pass `-m qwen/qwen3.5-0.8b`. |
 | `google/gemma4-26b-a4b-it` | generative | paid | The only engine that takes `reasoning_effort` |
-| `qwen/qwen3.8-27b` | generative | key | |
+| `qwen/qwen3.8-27b` | generative | paid | |
 | `thinkingmachines/inkling-2-mini` | generative | paid | No `reasoning_effort` on this route (`422`) |
 | `qwen/qwen3.5-0.8b` | generative | public | Lowest cost per read; less peaked answers |
 
@@ -493,7 +495,7 @@ vlmrun gw s1 "I was charged twice for invoice 44" -m google/gemma4-26b-a4b-it -R
 
 # Gate a script: exit 0 pass, 1 a gate failed, 2 the request failed
 vlmrun gw s1 -s "Answer about the page." scan.jpg --noul is_invoice="Is this an invoice?" \
-  --gate 'is_invoice>0.8' && vlmrun gw chat scan.jpg -m zai-org/glm-ocr
+  --gate 'is_invoice>0.8' && vlmrun gw chat scan.jpg -m lightonai/lightonocr-3-4b
 ```
 
 - `-s` takes text, `@file` or `-`. Without `-s`, `.txt`/`.md`/`.json`/`.yaml` positionals become the state.
@@ -542,8 +544,8 @@ print(box.boxes["total"].box, box.boxes["total"].confidence)
 | Status | Body | Fix |
 | --- | --- | --- |
 | `422` | `{"detail": [{"type", "loc", "msg"}]}` | Fix the field in `loc`: unknown field, images plus PDF, `reasoning_effort` on a non-gemma4 engine |
-| `401` | `authentication_error` | Anonymous on a key or paid engine |
-| `403` | `permission_error` | No card on file for a paid engine |
+| `401` | `authentication_error` | Anonymous on a paid engine |
+| `403` | `permission_error` | No card on file, or a Free plan, on a paid engine |
 | `404` | `not_found_error` | `model` not served here; read `GET /typesafe/v1/models` |
 | `429` | Gateway rate-limit body | Same buckets as the OpenAI routes |
 | `502` | `api_error` | Engine failed; not billed; retry |
@@ -590,7 +592,7 @@ claude mcp add --transport http vlmrun https://gateway.vlm.run/mcp --header "Aut
 | `read_document` | PDF or page image to markdown or JSON | `rednote-hilab/dots.mocr` | `url`, `model`, `dpi`, `pages`, `method`, `method_params`, `json_mode` |
 | `read_image` | One image: answer, or region records | `qwen/qwen3.5-0.8b` | `url`, `model`, `prompt`, `method`, `method_params`, `json_mode` |
 | `read_audio` | Speech | `nvidia/parakeet-tdt-0.6b-v3` | `url`, `model`, `language`, `json_mode`, `timestamps` |
-| `read_video` | One clip | `qwen/qwen3.8-27b` (key) | `url`, `model`, `prompt`, `fps`, `max_frames`, `method`, `method_params`, `json_mode` |
+| `read_video` | One clip | `qwen/qwen3.8-27b` (paid) | `url`, `model`, `prompt`, `fps`, `max_frames`, `method`, `method_params`, `json_mode` |
 | `list_models`, `get_model_info`, `get_completion` | Model menus, reply schemas, a prior read's cost | | |
 | `create_upload_token` | Single-use token (10 min) for one `POST /openai/files` upload | | none |
 
@@ -653,8 +655,7 @@ curl -sS https://gateway.vlm.run/openai/models -H "Authorization: Bearer vlmrun"
    (`Bearer vlmrun` for anonymous; no header is a `401`). Send a `User-Agent`.
 3. **Send `session.create`** as the first text message, within 30 s.
 4. **Wait for `session.created`.** Before it you can get `session.queued` (a session cap is full;
-   keep waiting) or `session.redirect` (move to an edge: close, open its `url` with its
-   `client_secret` as the bearer, send the same `session.create`). Any `error` here ends the session.
+   keep waiting). Any `error` here ends the session.
 5. **Send frames** as binary messages of raw JPEG, PNG, WebP or GIF bytes (no base64, no JSON). Pace at
    `1 / max_fps`. Frames sent before `session.created` are dropped with no event.
 6. **Read one event per frame:** `realtime.delta.v1alpha`, `frame.dropped`, or `error` with a `frame`.
@@ -673,18 +674,15 @@ KEY = os.environ.get("VLMRUN_API_KEY", "vlmrun")
 CREATE = {"type": "session.create", "version": "v1alpha", "model": "roboflow/rfdetr-large", "method": "detect"}
 
 
-async def open_session(create, url=URL, key=KEY):
-    while True:
-        ws = await websockets.connect(url, additional_headers={"Authorization": f"Bearer {key}", "User-Agent": "my-app"})
-        await ws.send(json.dumps(create))
-        while (event := json.loads(await ws.recv()))["type"] == "session.queued":
-            print("queued, position", event["position"])
-        if event["type"] == "session.created":
-            return ws, event
-        await ws.close()
-        if event["type"] != "session.redirect":
-            raise RuntimeError(f"{event['error_type']}: {event['message']}")
-        url, key = event["url"], event["client_secret"]
+async def open_session(create):
+    ws = await websockets.connect(URL, additional_headers={"Authorization": f"Bearer {KEY}", "User-Agent": "my-app"})
+    await ws.send(json.dumps(create))
+    while (event := json.loads(await ws.recv()))["type"] == "session.queued":
+        print("queued, position", event["position"])
+    if event["type"] == "session.created":
+        return ws, event
+    await ws.close()
+    raise RuntimeError(f"{event['error_type']}: {event['message']}")
 
 
 async def main(frames):
@@ -739,9 +737,8 @@ size, and send them in order. A larger frame adds upload time and no detail.
 
 | Event | Fields |
 | --- | --- |
-| `session.created` | `session_id`, `model`, `method`, `max_fps`, `max_inflight`, `max_frame_bytes`, `max_cost`, `expires_in`, `region` (`null` on the main cluster) |
+| `session.created` | `session_id`, `model`, `method`, `max_fps`, `max_inflight`, `max_frame_bytes`, `max_cost`, `expires_in`, `region` (`null`: every session runs on the main cluster) |
 | `session.queued` | `position` (1 is next), `scope` (`cluster` or the model id). The socket stays open |
-| `session.redirect` | `url`, `client_secret`, `expires_at`, `region`, `fallback`; then close `1000` |
 | `realtime.delta.v1alpha` | `item_id` (from 1), `frame_id` (from 0), `frame_ts` (s since `session.created`), `latency_ms`, `content` (has `object`) |
 | `frame.dropped` | `frame` (counts your frames from 1), `inflight`, `reason`: `rate` (faster than `max_fps`) or `busy` (every read slot taken) |
 | `error` | `error_type`, `message`, `frame` (a frame's failure; the session goes on), `retry_after` |
@@ -779,12 +776,13 @@ bills to the caller who minted it. A socket opened in time runs its full session
 | Idle | 30 s with no read outstanding, then close `1000` `idle` |
 | Spend per session | $5.00 (`max_cost`), then `error` and close `1000` `spent` |
 | Frame size | 2 MiB |
-| Sessions at once | 1 on Free and anonymous, up to 5 on paid plans |
+| Sessions at once | 1 on Free and anonymous, 2 on pay-as-you-go and Starter, 5 on Pro and Enterprise |
+| Sessions per day | 5 on the Free plan |
 | Anonymous `vlmrun` | `/v1/ws` only, public models only, 1 session per IP, 120 s per model per day per IP |
 
 | Close | Meaning | Do |
 | --- | --- | --- |
-| `1000` | Normal: after `session.close`, `session.redirect`, or `idle` / `expired` / `spent` | Open a new session for more frames |
+| `1000` | Normal: after `session.close`, or `idle` / `expired` / `spent` | Open a new session for more frames |
 | `1008` | Refused at open: bad `session.create`, unknown or non-realtime model, no access or credit, daily cap | Fix the request; do not retry unchanged |
 | `1011`, `1012` | Server error, restart | Reconnect with backoff; the session does not resume |
 | `1013` | Try later: plan sessions full, queue full or timed out (`capacity_error`), model starting (`model_provisioning_error`) | Wait `retry_after`, then reconnect |
@@ -810,7 +808,7 @@ Docs: [Realtime](https://docs.vlm.run/gateway/realtime),
 | `google/embeddinggemma-2` | $0.000005 |
 | Chat VLMs, provider models, `qwen/qwen3-vl-embedding-2b`, System One, Decisions | none |
 
-- **Deadlines:** 30 s to first token (60 s on `qwen/qwen3.8-27b`, 120 s on provider models) and 600 s
+- **Deadlines:** 30 s to first token (60 s on `qwen/qwen3.8-27b`, 120 s on `qwen/qwen4-35b-a3b` and provider models) and 600 s
   total. Past either is a `504`.
 - **Cached prompts:** a chat VLM bills a cached prompt prefix at `input_cache_read` and reports it in
   `usage.prompt_tokens_details.cached_tokens`. Turns of one conversation go to one replica. Send the
@@ -828,10 +826,10 @@ top-level `error`. Every response has `x-request-id`; send it to support@vlm.run
 | Status | `type` / `code` | Example message | Fix |
 | --- | --- | --- | --- |
 | 400 | `invalid_request` | `messages: Field required` | Fix the field named in `param` |
-| 400 | `capability_violation`, `param: messages` | `Model 'zai-org/glm-ocr' requires at least one image_url, video_url, or document_url content part.` | Attach a file; text-only needs a chat VLM |
+| 400 | `capability_violation`, `param: messages` | `Model 'lightonai/lightonocr-3-4b' requires at least one image_url, video_url, or document_url content part.` | Attach a file; text-only needs a chat VLM |
 | 400 | `capability_violation`, `param: method` | `Model 'qwen/qwen3.8-27b' does not support method 'layout'; supported: chat, markdown, parse.` | Use a listed method |
 | 400 | `invalid_request`, `param: document_mode` | `method='redact' reads a document with document_mode 'page'; got 'document'.` | Drop `document_mode` |
-| 400 | `socket_only` | `google/gemma4-e2b-it` is served only over `WS /v1/ws` | Open a [realtime session](#realtime-websocket) |
+| 400 | `socket_only` | `google/gemma4-e2b-it is served only over WS /v1/ws: open a session there.` | Open a [realtime session](#realtime-websocket) |
 | 400 | `capability_violation`, `param: messages.content.image_url` | `Model 'paddleocr/pp-ocrv6' accepts at most 1 image_url part(s); got 2.` | One image per call, or a chat VLM |
 | 400 | `capability_violation`, `param: response_format` | `... does not support response_format {'type': 'json_schema'} ...` | Use `--json-mode` |
 | 400 | `capability_violation`, `param: <field>` | `Model '...' does not accept 'temperature'.` | Drop the field |
@@ -839,7 +837,7 @@ top-level `error`. Every response has `x-request-id`; send it to support@vlm.run
 | 400 | `invalid_media` | Fetch or decode failure | Check the URL, type and bytes |
 | 400 | `upstream_error` | `... exposes no frame-sampling control, so 'video_fps' cannot be honoured.` | Drop `video_fps`, or re-encode the clip |
 | 401 | `"Invalid API Key"` | | Wrong key; check for stale exports |
-| 401 / 403 | `model_not_entitled` | `requires an API key` / `requires a credit card on file` | Use a key, or a paid org |
+| 401 / 403 | `model_not_entitled` | `requires an API key` / `requires a credit card on file` | Use a key, or an org on a paid plan with a card on file |
 | 402 | plain detail | `Your credits are exhausted.` | Top up billing |
 | 404 | `model_not_found` | Lists every served id | Copy the right id |
 | 429 | `rate_limit_exceeded`, `usage_limit_exceeded` | | Wait `Retry-After`, or use a key |
@@ -865,18 +863,18 @@ command and response. Full table: [Error Codes](https://docs.vlm.run/gateway/err
 
 | Ask | Command |
 | --- | --- |
-| "parse this contract to markdown" | `vlmrun gw chat contract.pdf -m zai-org/glm-ocr` |
+| "parse this contract to markdown" | `vlmrun gw chat contract.pdf -m lightonai/lightonocr-3-4b` |
 | "OCR a long PDF at the lowest cost" | `vlmrun gw chat book.pdf -m vlm-run/ocr:auto` (over 128 pages: `-e document_pages='[[0,128]]'`, then the next range) |
 | "extract the text and boxes from this receipt" | `vlmrun gw chat receipt.png -m paddleocr/pp-ocrv6 --method ocr` |
 | "just the text, no boxes" | `vlmrun gw chat receipt.png -m paddleocr/pp-ocrv6 --method text` |
 | "get the layout of this page" | `vlmrun gw chat page.pdf -m nvidia/nemotron-3.5-parse --method layout --json-mode -j` (boxes only; `parse` adds the text) |
 | "redact the personal data" | `vlmrun gw chat scan.png -m paddleocr/pp-ocrv6 --method redact` (`--method-params '{"preset":"phi"}'` for health data) |
-| "pull the tables out" | `vlmrun gw chat statement.pdf -m paddlepaddle/paddleocr-vl-1.6 --method table` |
-| "read pages 10 to 20" | `vlmrun gw chat book.pdf -m zai-org/glm-ocr -e document_pages='[[10,20]]'` |
-| "read this fine print" | `vlmrun gw chat scan.pdf -m zai-org/glm-ocr -e document_dpi=300` |
+| "pull the tables out" | `vlmrun gw chat statement.pdf -m paddlepaddle/paddleocr-vl-1.8 --method table` |
+| "read pages 10 to 20" | `vlmrun gw chat book.pdf -m lightonai/lightonocr-3-4b -e document_pages='[[10,20]]'` |
+| "read this fine print" | `vlmrun gw chat scan.pdf -m lightonai/lightonocr-3-4b -e document_dpi=300` |
 | "caption this photo" | `vlmrun gw chat photo.jpg -m microsoft/florence-2-base-ft --method detailed_caption` |
 | "what's in this image?" | `vlmrun gw chat photo.jpg -m qwen/qwen3.5-0.8b -p "What's in this image?"` |
-| "summarise this video" | `vlmrun gw chat clip.mp4 -m qwen/qwen3.8-27b -p "Summarise this clip"` |
+| "summarise this video" | `vlmrun gw chat clip.mp4 -m qwen/qwen3.5-0.8b -p "Summarise this clip"` |
 | "find the people" | `vlmrun gw chat street.jpg -m roboflow/rfdetr-large --json-mode -j` |
 | "mask every hat" | `vlmrun gw chat photo.jpg -m facebook/sam3.1 -p "hat"` |
 | "body pose" / "hand pose" | `vlmrun gw chat crowd.jpg -m usyd-community/vitpose-plus-large` / `-m geopavlakos/hamer` |
@@ -893,13 +891,13 @@ command and response. Full table: [Error Codes](https://docs.vlm.run/gateway/err
 
 ```bash
 for f in scans/*.pdf; do
-  vlmrun gw chat "$f" -m zai-org/glm-ocr -ns -j --timeout 700 > "out/$(basename "${f%.pdf}").json"
+  vlmrun gw chat "$f" -m lightonai/lightonocr-3-4b -ns -j --timeout 700 > "out/$(basename "${f%.pdf}").json"
 done
 jq -s 'map(.usage.cost // 0) | add' out/*.json
 ```
 
 Bound concurrency (for example `xargs -P 4`) to stay under the rate limit. Anonymous callers get 30
-calls per hour, so batch with a key.
+calls per hour and Free plan keys 1,000, so batch on a paid plan.
 
 ## Platform API: predictions and agent executions
 
