@@ -1,6 +1,6 @@
 ---
 name: vlmrun-gw
-description: Call VLM Run Gateway models (gateway.vlm.run) with the `vlmrun gw` CLI, the OpenAI SDK, `VLMRun().gateway`, the MCP server, or raw HTTP. Use to OCR or parse a PDF, scan, receipt or form into markdown, text with boxes, layout or tables; redact personal data (PII, PHI); ask questions about images, video or PDFs; detect, segment or estimate pose; embed images or text; transcribe speech; get typed, calibrated decisions (yes/no, label, score, box) with System One or `POST /decisions`; upload local files; and run VLM Run platform predictions and agent executions.
+description: Call VLM Run Gateway models (gateway.vlm.run) with the `vlmrun gw` CLI, the OpenAI SDK, `VLMRun().gateway`, the MCP server, or raw HTTP. Use to OCR or parse a PDF, scan, receipt or form into markdown, text with boxes, layout or tables; redact personal data (PII, PHI); ask questions about images, video or PDFs; detect, segment or estimate pose; embed images or text; transcribe speech; stream camera, screen or video frames over the realtime WebSocket for per-frame detection, segmentation, tracking, pose, OCR, embeddings or a prompt; get typed, calibrated decisions (yes/no, label, score, box) with System One or `POST /decisions`; upload local files; and run VLM Run platform predictions and agent executions.
 license: Apache-2.0
 ---
 
@@ -19,7 +19,7 @@ response, with the cost in `usage.cost`. Facts here were checked against Gateway
 | Python code | OpenAI SDK at `https://gateway.vlm.run/openai`, or `VLMRun().gateway` |
 | An agent with no shell, or a host that already lists `vlmrun` MCP tools | [MCP server](#mcp-server) at `https://gateway.vlm.run/mcp` |
 | A label or probability, not text | [System One](#system-one-typed-decisions) (`vlmrun gw s1`), or [`POST /decisions`](#decisions) |
-| Many frames from one camera or video | [Realtime WebSocket](#realtime-websocket) (no CLI) |
+| Many frames from one camera, screen or video | [Realtime WebSocket](#realtime-websocket): `wss://gateway.vlm.run/v1/ws`, a short client, no CLI |
 | A hub schema (`document.invoice`), your own Pydantic schema, or an agent job | [Platform API](#platform-api-predictions-and-agent-executions) (`VLMRun()`, `vlmrun generate`) |
 
 ## Base URLs
@@ -30,7 +30,7 @@ response, with the cost in `usage.cost`. Facts here were checked against Gateway
 | System One (TypeSafe/Jev-compatible) | `https://gateway.vlm.run/typesafe` (`POST /v1/systemone`, `GET /v1/models`) |
 | Decisions | `POST https://gateway.vlm.run/decisions` (alias `/v1/decisions`) |
 | MCP | `https://gateway.vlm.run/mcp` |
-| Realtime | `wss://gateway.vlm.run/v1/ws`, `wss://gateway.vlm.run/v1/ws/systemone` |
+| Realtime | `wss://gateway.vlm.run/v1/ws`, `wss://gateway.vlm.run/v1/ws/systemone`; browser secrets `POST /v1/ws/client_secrets` |
 | Health | `GET https://gateway.vlm.run/health` (returns `version`) |
 
 `/v1/openai` and `/v1/models` are aliases of `/openai` and `/openai/models`. They work, but new code
@@ -607,32 +607,199 @@ embeddings, System One and provider models. Docs: [MCP](https://docs.vlm.run/gat
 
 ## Realtime WebSocket
 
-For a stream of frames with one model and method. The CLI does not drive it, except `vlmrun gw s1 clip.mp4 --ws`.
+One socket reads a stream of frames (a camera, a screen, a decoded video) with one model and method.
+Each frame gets one typed item back. Use it for many frames from one source. Use `vlmrun gw chat` for
+one image, a PDF, or a whole clip. The CLI has no realtime command; write a short client (below).
+Checked against Gateway 0.78.0.
 
-- **Sockets:** `wss://gateway.vlm.run/v1/ws` returns the model's reply per frame. A model that opts
-  in lists `realtime` (`max_fps`, `usd_per_hour`, `streams`, `socket_only`) on `GET /openai/models`;
-  others list `null`. At 0.70.0: `vitpose-plus-large`, `hamer`, `sam3.1`, `pp-ocrv6`, `rfdetr-large`,
-  `rfdetr-seg-large`. `wss://gateway.vlm.run/v1/ws/systemone` returns a System One decision per frame
-  (API key only).
-- **Per-frame questions:** `google/gemma4-e2b-it:realtime` answers a prompt per frame on `/v1/ws` only
-  (chat completions returns `400` `socket_only`; not in the catalog). `qwen/qwen3.5-0.8b:realtime` is
-  gone (`404`).
-- **Flow:** open with `Authorization: Bearer <key>`, send `session.create` JSON
-  (`{"type": "session.create", "model": "roboflow/rfdetr-large", "method": "detect"}`), wait for
-  `session.created`, send each frame as one binary JPEG/PNG/WebP/GIF message, end with
-  `session.close`, read `session.stats` (counts and `cost`).
-- **Browser:** mint a client secret on your server with `POST /v1/ws/client_secrets` (API key), then
-  offer subprotocols `["vlmrun.realtime", "vlmrun.bearer.<secret>"]`.
-- **Anonymous `vlmrun` on `/v1/ws`:** 1 session per IP, 120 s open time per model per day.
-- **Bounds:** a session lives 10 min, closes after 30 s idle, and caps spend at $5.00. Frames
-  over 2 MiB or over the model's `max_fps` are dropped.
+| Socket | Reply per frame | Billed |
+| --- | --- | --- |
+| `wss://gateway.vlm.run/v1/ws` | One `realtime.delta.v1alpha` item | By the second the session is open, at the model's hourly rate; $0.01 minimum per session |
+| `wss://gateway.vlm.run/v1/ws/systemone` | One System One `decision` (API key only) | Per decision, as `POST /typesafe/v1/systemone`. Easiest from the CLI: `vlmrun gw s1 clip.mp4 --fps 1 --ws` |
 
-Docs: [Realtime](https://docs.vlm.run/gateway/realtime).
+### Realtime models
+
+Read them live; do not hard-code the list. Keep rows where `realtime` is not `null`:
+
+```bash
+curl -sS https://gateway.vlm.run/openai/models -H "Authorization: Bearer vlmrun" \
+  | jq -r '.data[] | select(.realtime) | [.id, .realtime.max_fps, .realtime.usd_per_hour, (.realtime.streams|join(",")), .realtime.socket_only] | @tsv'
+```
+
+| Model | `method` in `session.create` | `content.object` per frame | $/hour |
+| --- | --- | --- | --- |
+| `roboflow/rfdetr-large` | `detect` | `img.detect.bboxes` | 1.50 |
+| `roboflow/rfdetr-seg-large` | `segment`, `detect` | `img.segment.masks`, `img.detect.bboxes` | 1.50 |
+| `facebook/sam3.1` | `segment` (+ `prompt`), `segment_box`, `segment_point`, `track` (stream) | `img.segment.masks`; `vid.segment.masks` on `track` | 2.00 |
+| `usyd-community/vitpose-plus-large` | `pose` | `img.pose.kpts` | 1.50 |
+| `geopavlakos/hamer` | `pose` | `img.pose.hands3d` | 3.00 |
+| `paddleocr/pp-ocrv6` | `ocr`, `detect`, `text` | `img.ocr.lines`, `img.ocr.bboxes`, `img.ocr.text` | 1.00 |
+| `google/embeddinggemma-2` | `embed` (optional; text `prompt` is embedded with each frame) | `img.embed.vector` (base64 float32 by default) | 0.50 |
+| `google/gemma4-e2b-it` (key, socket only) | none; a `prompt` answered per frame, JSON with `response_format`; also hears audio | `img.transcribe.text`, `img.transcribe.json`; `aud.transcribe.segments` | 3.00 |
+
+- Every model reads at most 10 frames per second at 0.78.0 (`realtime.max_fps`).
+- `google/gemma4-e2b-it` is `socket_only`: `POST /chat/completions` on it is a `400` `socket_only`. It
+  needs an API key from a signed-in organization. `vlm-run/live-preview` and `google/gemma4-e2b-it:realtime`
+  are aliases. It also takes PCM audio, a media container, or `input.url`:
+  [Realtime Live](https://docs.vlm.run/gateway/realtime-live).
+- `<id>:realtime` opens the same model (`roboflow/rfdetr-large:realtime`). `session.created.model` is the canonical id.
+- `track` on `facebook/sam3.1` reads every frame as the next frame of one video, so `max_inflight` is 1.
+- A model with `realtime: null` is refused at `session.create` (`invalid_request_error`, close `1008`).
+
+### Run a session
+
+1. **Pick** a model and method from the catalog. Check its access against your key.
+2. **Open** `wss://gateway.vlm.run/v1/ws` with `Authorization: Bearer $VLMRUN_API_KEY`
+   (`Bearer vlmrun` for anonymous; no header is a `401`). Send a `User-Agent`.
+3. **Send `session.create`** as the first text message, within 30 s.
+4. **Wait for `session.created`.** Before it you can get `session.queued` (a session cap is full;
+   keep waiting) or `session.redirect` (move to an edge: close, open its `url` with its
+   `client_secret` as the bearer, send the same `session.create`). Any `error` here ends the session.
+5. **Send frames** as binary messages of raw JPEG, PNG, WebP or GIF bytes (no base64, no JSON). Pace at
+   `1 / max_fps`. Frames sent before `session.created` are dropped with no event.
+6. **Read one event per frame:** `realtime.delta.v1alpha`, `frame.dropped`, or `error` with a `frame`.
+7. **Send `session.close`,** read `session.stats`, then close the socket. An open idle session still bills.
+
+```bash
+pip install websockets
+```
+
+```python
+import asyncio, json, os, urllib.request
+import websockets
+
+URL = "wss://gateway.vlm.run/v1/ws"
+KEY = os.environ.get("VLMRUN_API_KEY", "vlmrun")
+CREATE = {"type": "session.create", "version": "v1alpha", "model": "roboflow/rfdetr-large", "method": "detect"}
+
+
+async def open_session(create, url=URL, key=KEY):
+    while True:
+        ws = await websockets.connect(url, additional_headers={"Authorization": f"Bearer {key}", "User-Agent": "my-app"})
+        await ws.send(json.dumps(create))
+        while (event := json.loads(await ws.recv()))["type"] == "session.queued":
+            print("queued, position", event["position"])
+        if event["type"] == "session.created":
+            return ws, event
+        await ws.close()
+        if event["type"] != "session.redirect":
+            raise RuntimeError(f"{event['error_type']}: {event['message']}")
+        url, key = event["url"], event["client_secret"]
+
+
+async def main(frames):
+    ws, created = await open_session(CREATE)
+
+    async def send():
+        for frame in frames:
+            await ws.send(frame)
+            await asyncio.sleep(1 / created["max_fps"])
+
+    async with ws:
+        sender = asyncio.create_task(send())
+        for _ in frames:
+            event = json.loads(await ws.recv())
+            if event["type"] == "realtime.delta.v1alpha":
+                print(event["frame_id"], event["content"]["object"], len(event["content"].get("items", [])), round(event["latency_ms"]), "ms")
+            elif event["type"] == "frame.dropped":
+                print(event["frame"], "dropped:", event["reason"])
+            elif event["type"] == "error":
+                print(event.get("frame"), event["error_type"], event["message"])
+        await sender
+        await ws.send(json.dumps({"type": "session.close"}))
+        print(json.loads(await ws.recv()))
+
+
+image = urllib.request.urlopen("https://storage.googleapis.com/vlm-data-public-prod/hub/examples/image.agent/lunch-skyscraper.jpg").read()
+asyncio.run(main([image] * 20))
+```
+
+For a video file, decode frames client-side (OpenCV or PyAV), encode each as JPEG at the model's input
+size, and send them in order. A larger frame adds upload time and no detail.
+
+### `session.create`
+
+| Field | Notes |
+| --- | --- |
+| `model` | Required. Canonical id, short id, or `<id>:realtime` |
+| `method`, `method_params` | As on `POST /chat/completions`. Same keys per model |
+| `prompt` | Text sent with every frame: the target on `sam3.1` `segment`, the question on `gemma4-e2b-it`, the text embedded with each frame on `embeddinggemma-2` |
+| `response_format`, `max_tokens` | Apply to every frame's reply. Refused on an embedding session |
+| `max_inflight` | Reads outstanding at once, 1 (default) to 8. Raise it when `busy` drops are high |
+| `version` | `v1alpha`, the only version. Any other value is refused |
+
+```json
+{"type": "session.create", "version": "v1alpha", "model": "facebook/sam3.1", "method": "segment", "prompt": "person", "max_inflight": 2}
+{"type": "session.create", "version": "v1alpha", "model": "facebook/sam3.1", "method": "track", "prompt": "car"}
+{"type": "session.create", "version": "v1alpha", "model": "google/gemma4-e2b-it", "prompt": "Is a person holding a phone? Reply as JSON {\"phone\": bool}", "response_format": {"type": "json_object"}}
+{"type": "session.create", "version": "v1alpha", "model": "google/embeddinggemma-2", "method_params": {"dimensions": 256}}
+```
+
+### Server events
+
+| Event | Fields |
+| --- | --- |
+| `session.created` | `session_id`, `model`, `method`, `max_fps`, `max_inflight`, `max_frame_bytes`, `max_cost`, `expires_in`, `region` (`null` on the main cluster) |
+| `session.queued` | `position` (1 is next), `scope` (`cluster` or the model id). The socket stays open |
+| `session.redirect` | `url`, `client_secret`, `expires_at`, `region`, `fallback`; then close `1000` |
+| `realtime.delta.v1alpha` | `item_id` (from 1), `frame_id` (from 0), `frame_ts` (s since `session.created`), `latency_ms`, `content` (has `object`) |
+| `frame.dropped` | `frame` (counts your frames from 1), `inflight`, `reason`: `rate` (faster than `max_fps`) or `busy` (every read slot taken) |
+| `error` | `error_type`, `message`, `frame` (a frame's failure; the session goes on), `retry_after` |
+| `session.stats` | `session_id`, `id` (the billing row), `reads`, `dropped`, `errors`, `cost`, `p50_ms`, `p95_ms`, `fps` |
+
+`content` is the same container `POST /chat/completions` returns in JSON mode for that image, without
+the envelope (see [Response shapes](#response-shapes)). Coordinates are normalised 0 to 1. Frames are
+dropped, never queued: a drop tells you to send fewer frames or raise `max_inflight`. Read the billed
+row later with `GET /openai/completions/{session.stats.id}`.
+
+### Browser clients
+
+The browser `WebSocket` cannot set `Authorization`. Mint a client secret on your server, pass its
+`value` to the page, and offer it as a subprotocol. Never send an API key to the page; an API key in
+`vlmrun.bearer.*` is a `401`.
+
+```bash
+curl -sS -X POST https://gateway.vlm.run/v1/ws/client_secrets -H "Authorization: Bearer $VLMRUN_API_KEY" \
+  -H "Content-Type: application/json" -d '{"expires_after": {"anchor": "created_at", "seconds": 600}}'
+# {"object": "realtime.client_secret", "value": "ek_...", "expires_at": 1797840000}
+```
+
+```javascript
+const ws = new WebSocket("wss://gateway.vlm.run/v1/ws", ["vlmrun.realtime", `vlmrun.bearer.${value}`]);
+```
+
+A secret lives 600 s by default (7200 s at most), opens any number of sockets until it expires, and
+bills to the caller who minted it. A socket opened in time runs its full session.
+
+### Bounds and close codes
+
+| Bound | Value |
+| --- | --- |
+| Session lifetime | 600 s from `session.created` (`expires_in`), then close `1000` `expired` |
+| Idle | 30 s with no read outstanding, then close `1000` `idle` |
+| Spend per session | $5.00 (`max_cost`), then `error` and close `1000` `spent` |
+| Frame size | 2 MiB |
+| Sessions at once | 1 on Free and anonymous, up to 5 on paid plans |
+| Anonymous `vlmrun` | `/v1/ws` only, public models only, 1 session per IP, 120 s per model per day per IP |
+
+| Close | Meaning | Do |
+| --- | --- | --- |
+| `1000` | Normal: after `session.close`, `session.redirect`, or `idle` / `expired` / `spent` | Open a new session for more frames |
+| `1008` | Refused at open: bad `session.create`, unknown or non-realtime model, no access or credit, daily cap | Fix the request; do not retry unchanged |
+| `1011`, `1012` | Server error, restart | Reconnect with backoff; the session does not resume |
+| `1013` | Try later: plan sessions full, queue full or timed out (`capacity_error`), model starting (`model_provisioning_error`) | Wait `retry_after`, then reconnect |
+
+Docs: [Realtime](https://docs.vlm.run/gateway/realtime),
+[Realtime Frames](https://docs.vlm.run/gateway/realtime-frames),
+[Realtime Models](https://docs.vlm.run/gateway/realtime-models),
+[`WS /v1/ws` reference](https://docs.vlm.run/gateway/api-reference/ws-realtime).
 
 ## Cost and limits
 
 - **`usage.cost`:** USD per call, on the response; on the final SSE chunk when streaming. Also on
   embeddings, transcription (`json`, `verbose_json`), System One, Decisions and MCP reads.
+- **Realtime `/v1/ws`:** by the second the session is open, at `realtime.usd_per_hour`, $0.01 minimum
+  per session. Frames do not change the price. `session.stats.cost` has the total.
 - **Before a call:** `pricing` on `GET /openai/models/{id}` gives per-model rates (per 1M tokens,
   images, video seconds or audio seconds).
 - **Minimum per call** ([Pricing](https://docs.vlm.run/gateway/pricing)):
@@ -664,7 +831,7 @@ top-level `error`. Every response has `x-request-id`; send it to support@vlm.run
 | 400 | `capability_violation`, `param: messages` | `Model 'zai-org/glm-ocr' requires at least one image_url, video_url, or document_url content part.` | Attach a file; text-only needs a chat VLM |
 | 400 | `capability_violation`, `param: method` | `Model 'qwen/qwen3.8-27b' does not support method 'layout'; supported: chat, markdown, parse.` | Use a listed method |
 | 400 | `invalid_request`, `param: document_mode` | `method='redact' reads a document with document_mode 'page'; got 'document'.` | Drop `document_mode` |
-| 400 | `socket_only` | `google/gemma4-e2b-it:realtime is served only over WS /v1/ws` | Open a realtime session |
+| 400 | `socket_only` | `google/gemma4-e2b-it` is served only over `WS /v1/ws` | Open a [realtime session](#realtime-websocket) |
 | 400 | `capability_violation`, `param: messages.content.image_url` | `Model 'paddleocr/pp-ocrv6' accepts at most 1 image_url part(s); got 2.` | One image per call, or a chat VLM |
 | 400 | `capability_violation`, `param: response_format` | `... does not support response_format {'type': 'json_schema'} ...` | Use `--json-mode` |
 | 400 | `capability_violation`, `param: <field>` | `Model '...' does not accept 'temperature'.` | Drop the field |
@@ -718,6 +885,8 @@ command and response. Full table: [Error Codes](https://docs.vlm.run/gateway/err
 | "is this scan an invoice?" | `vlmrun gw s1 -s "Answer about the page." scan.jpg --noul is_invoice="Is this an invoice?"` |
 | "classify this PDF before OCR" | `vlmrun gw s1 -s "Answer about the document." doc.pdf --detail low --choice kind="invoice\|contract\|other"` |
 | "where is the total?" | `typesafe-sdk` `Box(...)` or HTTP `{"type": "box"}` (no CLI flag) |
+| "detect objects in my webcam feed" | A [realtime session](#realtime-websocket) on `roboflow/rfdetr-large` `detect`, frames as JPEG bytes |
+| "track the car across this video" | A realtime session on `facebook/sam3.1` `track` with `prompt` `car`, frames in order; or `vlmrun gw chat clip.mp4 -m facebook/sam3.1 -M track -p car` |
 | "is the gateway up?" | `vlmrun gw health`, or `curl -sS https://gateway.vlm.run/health` |
 
 ## Batches

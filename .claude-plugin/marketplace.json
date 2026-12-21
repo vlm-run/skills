@@ -24,7 +24,7 @@
       "name": "vlmrun-gw",
       "source": "./skills/vlmrun-gw",
       "skills": "./",
-      "description": "Call VLM Run Gateway models with the `vlmrun gw` CLI, the OpenAI SDK, `VLMRun().gateway`, the MCP server or HTTP: OCR and document parsing, VLM chat over images, video and PDFs, detection, segmentation and pose, embeddings, transcription, file uploads, and typed decisions (System One, `POST /decisions`). Also the `VLMRun` client for platform predictions and agent executions. One self-contained SKILL.md: models by task, commands, knobs, response shapes, cost, limits and errors."
+      "description": "Call VLM Run Gateway models with the `vlmrun gw` CLI, the OpenAI SDK, `VLMRun().gateway`, the MCP server or HTTP: OCR and document parsing, VLM chat over images, video and PDFs, detection, segmentation and pose, embeddings, transcription, file uploads, realtime WebSocket sessions (a typed item per frame), and typed decisions (System One, `POST /decisions`). Also the `VLMRun` client for platform predictions and agent executions. One self-contained SKILL.md: models by task, commands, knobs, response shapes, cost, limits and errors."
     }
   ]
 }
